@@ -57,33 +57,32 @@ except FileNotFoundError:
 # -------------------------------------------------
 # 3. DATA CLEANING
 # -------------------------------------------------
+# Normalize all column names
+df.columns = df.columns.astype(str).str.strip().str.lower()
 
-df.columns = (
-    df.columns.astype(str)
-    .str.strip()
-    .str.replace("\ufeff", "", regex=False)
-)
+# Rename columns consistently
+df = df.rename(columns={
+    "tv": "TV",
+    "radio": "Radio",
+    "newspaper": "Newspaper",
+    "sales": "Sales"
+})
 
-df.columns = df.columns.str.replace(
-    r"^Unnamed.*$",
-    "",
-    regex=True
-)
+# Remove unnecessary index columns
+df = df.loc[:, ~df.columns.str.contains("^unnamed")]
 
-df = df.loc[:, df.columns != ""]
-
+# Verify required columns
 required_columns = ["TV", "Sales"]
 
 if not all(col in df.columns for col in required_columns):
-    st.error(
-        f"Required columns TV and Sales not found. "
-        f"Available columns: {df.columns.tolist()}"
-    )
+    st.error(f"Required columns missing! Found: {df.columns.tolist()}")
     st.stop()
 
+# Convert required columns to numeric
 df["TV"] = pd.to_numeric(df["TV"], errors="coerce")
 df["Sales"] = pd.to_numeric(df["Sales"], errors="coerce")
 
+# Remove duplicates and missing values
 df = df.drop_duplicates()
 df = df.dropna(subset=["TV", "Sales"])
 
@@ -93,6 +92,7 @@ if len(df) < 5:
 
 st.success("Dataset loaded and cleaned successfully!")
 
+st.write("Available columns:", df.columns.tolist())
 # -------------------------------------------------
 # 4. DATASET OVERVIEW
 # -------------------------------------------------
