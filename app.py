@@ -3,326 +3,148 @@ import pandas as pd
 import numpy as np
 import plotly.express as px
 
-from sklearn.ensemble import RandomForestRegressor
 from sklearn.model_selection import train_test_split
-from sklearn.metrics import mean_absolute_error, r2_score
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
-
-# --------------------------------
-# PAGE CONFIGURATION
-# --------------------------------
-
+# Page configuration
 st.set_page_config(
-    page_title="Sales Prediction & RCA",
+    page_title="Sales Prediction Dashboard",
     page_icon="📊",
     layout="wide"
 )
 
-st.title("📊 Sales Prediction & Root Cause Analysis")
-st.markdown(
-    "Predict sales, analyze trends and identify "
-    "the factors influencing sales performance."
+st.title("📊 Advertising Sales Prediction")
+st.markdown("### Simple Linear Regression Machine Learning Project")
+
+st.write(
+    "Predict product sales based on TV advertising expenditure."
 )
 
-
-# --------------------------------
-# SIDEBAR
-# --------------------------------
-
-st.sidebar.title("Navigation")
-
-page = st.sidebar.radio(
-    "Select Module",
-    [
-        "Dashboard",
-        "Sales Prediction",
-        "Root Cause Analysis",
-        "Dataset Analysis"
-    ]
-)
-
-uploaded_file = st.sidebar.file_uploader(
-    "Upload Sales Dataset",
-    type=["csv"]
-)
-
-
-# --------------------------------
-# DATA LOADING
-# --------------------------------
-
+# Load dataset
 @st.cache_data
-def load_data(file):
-    return pd.read_csv(file)
+def load_data():
+    return pd.read_csv("Advertising.csv")
 
+try:
+    df = load_data()
+except FileNotFoundError:
+    st.error("Advertising.csv not found. Please upload your dataset.")
+    uploaded_file = st.file_uploader("Upload Advertising.csv", type=["csv"])
 
-if uploaded_file is not None:
-    df = load_data(uploaded_file)
-
-    st.sidebar.success("Dataset uploaded successfully!")
-
-else:
-    df = None
-    st.warning("Please upload your sales CSV dataset to continue.")
-    st.stop()
-
-
-# --------------------------------
-# DATA VALIDATION
-# --------------------------------
-
-st.sidebar.write("Rows:", df.shape[0])
-st.sidebar.write("Columns:", df.shape[1])
-
-if df.empty:
-    st.error("The uploaded dataset is empty.")
-    st.stop()
-
-
-# --------------------------------
-# DASHBOARD
-# --------------------------------
-
-if page == "Dashboard":
-
-    st.header("Sales Dashboard")
-
-    st.subheader("Dataset Overview")
-
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
-        st.metric("Total Records", len(df))
-
-    with col2:
-        st.metric("Total Columns", len(df.columns))
-
-    with col3:
-        st.metric("Missing Values", int(df.isnull().sum().sum()))
-
-    st.subheader("Dataset Preview")
-    st.dataframe(df.head(10), use_container_width=True)
-
-    numeric_columns = df.select_dtypes(
-        include=np.number
-    ).columns.tolist()
-
-    if numeric_columns:
-        selected_column = st.selectbox(
-            "Select Metric",
-            numeric_columns
-        )
-
-        fig = px.histogram(
-            df,
-            x=selected_column,
-            title=f"Distribution of {selected_column}"
-        )
-
-        st.plotly_chart(fig, use_container_width=True)
-
-
-# --------------------------------
-# SALES PREDICTION
-# --------------------------------
-
-elif page == "Sales Prediction":
-
-    st.header("Sales Prediction")
-
-    numeric_columns = df.select_dtypes(
-        include=np.number
-    ).columns.tolist()
-
-    if len(numeric_columns) < 2:
-        st.error("At least two numeric columns are required.")
+    if uploaded_file is None:
         st.stop()
 
-    target = st.selectbox(
-        "Select Sales Target Column",
-        numeric_columns
-    )
+    df = pd.read_csv(uploaded_file)
 
-    features = [
-        col for col in numeric_columns
-        if col != target
-    ]
+# Clean dataset
+df = df.drop(columns=["Unnamed: 0"], errors="ignore")
+df = df.drop_duplicates().dropna(subset=["TV", "Sales"])
 
-    selected_features = st.multiselect(
-        "Select Prediction Features",
-        features,
-        default=features
-    )
+# Dataset overview
+st.subheader("1. Dataset Overview")
 
-    if st.button("Train Model & Predict"):
+col1, col2, col3 = st.columns(3)
 
-        if not selected_features:
-            st.error("Select at least one feature.")
-            st.stop()
+col1.metric("Total Records", len(df))
+col2.metric("Average Sales", round(df["Sales"].mean(), 2))
+col3.metric("Average TV Budget", round(df["TV"].mean(), 2))
 
-        model_data = df[selected_features + [target]].dropna()
+st.dataframe(df.head(10), use_container_width=True)
 
-        if len(model_data) < 5:
-            st.error("Not enough valid records to train the model.")
-            st.stop()
+# Correlation
+correlation = df["TV"].corr(df["Sales"])
 
-        X = model_data[selected_features]
-        y = model_data[target]
+st.metric("TV and Sales Correlation", round(correlation, 3))
 
-        X_train, X_test, y_train, y_test = train_test_split(
-            X, y,
-            test_size=0.2,
-            random_state=42
-        )
+# Train model
+X = df[["TV"]]
+y = df["Sales"]
 
-        model = RandomForestRegressor(
-            n_estimators=100,
-            random_state=42
-        )
-
-        model.fit(X_train, y_train)
-
-        predictions = model.predict(X_test)
-
-        mae = mean_absolute_error(y_test, predictions)
-        r2 = r2_score(y_test, predictions)
-
-        st.success("Model trained successfully!")
-
-        col1, col2 = st.columns(2)
-
-        col1.metric("Mean Absolute Error", f"{mae:.2f}")
-        col2.metric("R² Score", f"{r2:.3f}")
-
-        results = pd.DataFrame({
-            "Actual Sales": y_test.values,
-            "Predicted Sales": predictions
-        })
-
-        st.subheader("Prediction Results")
-        st.dataframe(results, use_container_width=True)
-
-        fig = px.scatter(
-            results,
-            x="Actual Sales",
-            y="Predicted Sales",
-            title="Actual vs Predicted Sales"
-        )
-
-        st.plotly_chart(fig, use_container_width=True)
-
-        st.session_state["sales_model"] = model
-        st.session_state["sales_features"] = selected_features
-
-
-# --------------------------------
-# ROOT CAUSE ANALYSIS
-# --------------------------------
-
-elif page == "Root Cause Analysis":
-
-    st.header("Root Cause Analysis")
-
-    numeric_columns = df.select_dtypes(
-        include=np.number
-    ).columns.tolist()
-
-    if len(numeric_columns) < 2:
-        st.error("RCA requires at least two numeric columns.")
-        st.stop()
-
-    target = st.selectbox(
-        "Select Sales Metric",
-        numeric_columns
-    )
-
-    if st.button("Analyze Root Causes"):
-
-        analysis = df[numeric_columns].corr()[target]
-
-        analysis = analysis.drop(target).dropna()
-
-        analysis = analysis.sort_values(
-            key=abs,
-            ascending=False
-        )
-
-        st.subheader("Factors Associated With Sales")
-
-        st.dataframe(
-            analysis.rename("Correlation"),
-            use_container_width=True
-        )
-
-        fig = px.bar(
-            x=analysis.index,
-            y=analysis.values,
-            title="Correlation of Features with Sales",
-            labels={
-                "x": "Features",
-                "y": "Correlation"
-            }
-        )
-
-        st.plotly_chart(fig, use_container_width=True)
-
-        if not analysis.empty:
-            strongest = analysis.index[0]
-
-            st.info(
-                f"Strongest correlated factor: {strongest} "
-                f"(correlation: {analysis.iloc[0]:.3f})"
-            )
-
-        st.warning(
-            "Correlation indicates association, not proof of causation. "
-            "This is preliminary RCA, not a confirmed root-cause diagnosis."
-        )
-
-
-# --------------------------------
-# DATASET ANALYSIS
-# --------------------------------
-
-elif page == "Dataset Analysis":
-
-    st.header("Dataset Analysis")
-
-    st.subheader("Dataset Information")
-
-    st.write("Shape:", df.shape)
-
-    st.subheader("Column Data Types")
-
-    st.dataframe(
-        df.dtypes.astype(str).rename("Data Type"),
-        use_container_width=True
-    )
-
-    st.subheader("Missing Values")
-
-    missing = df.isnull().sum()
-
-    st.dataframe(
-        missing.rename("Missing Values"),
-        use_container_width=True
-    )
-
-    st.subheader("Statistical Summary")
-
-    st.dataframe(
-        df.describe(),
-        use_container_width=True
-    )
-
-
-# --------------------------------
-# FOOTER
-# --------------------------------
-
-st.divider()
-
-st.caption(
-    "Sales Prediction & Root Cause Analysis | "
-    "Machine Learning + Streamlit Dashboard"
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y,
+    test_size=0.20,
+    random_state=42
 )
+
+model = LinearRegression()
+model.fit(X_train, y_train)
+
+y_pred = model.predict(X_test)
+
+# Model evaluation
+st.subheader("2. Model Evaluation")
+
+mae = mean_absolute_error(y_test, y_pred)
+mse = mean_squared_error(y_test, y_pred)
+rmse = np.sqrt(mse)
+r2 = r2_score(y_test, y_pred)
+
+col1, col2, col3, col4 = st.columns(4)
+
+col1.metric("MAE", round(mae, 3))
+col2.metric("MSE", round(mse, 3))
+col3.metric("RMSE", round(rmse, 3))
+col4.metric("R² Score", round(r2, 3))
+
+# Visualization
+st.subheader("3. TV Advertising vs Sales")
+
+fig1 = px.scatter(
+    df,
+    x="TV",
+    y="Sales",
+    title="TV Advertising Budget vs Sales",
+    trendline="ols"
+)
+
+st.plotly_chart(fig1, use_container_width=True)
+
+# Actual vs predicted
+st.subheader("4. Actual vs Predicted Sales")
+
+results = pd.DataFrame({
+    "Actual Sales": y_test.values,
+    "Predicted Sales": y_pred
+})
+
+fig2 = px.scatter(
+    results,
+    x="Actual Sales",
+    y="Predicted Sales",
+    title="Actual vs Predicted Sales"
+)
+
+st.plotly_chart(fig2, use_container_width=True)
+
+st.dataframe(results.head(10), use_container_width=True)
+
+# Prediction
+st.subheader("5. Sales Prediction")
+
+budget = st.number_input(
+    "Enter TV Advertising Budget",
+    min_value=0.0,
+    max_value=1000.0,
+    value=150.0,
+    step=10.0
+)
+
+if st.button("Predict Sales", type="primary"):
+    predicted_sales = model.predict(
+        pd.DataFrame({"TV": [budget]})
+    )
+
+    st.success(
+        f"Predicted Sales: {predicted_sales[0]:.2f}"
+    )
+
+# Model equation
+st.subheader("6. Regression Equation")
+
+st.write(
+    f"Sales = {model.intercept_:.4f} + "
+    f"({model.coef_[0]:.5f} × TV)"
+)
+
+st.caption("Developed using Python, Streamlit and Scikit-learn.")
